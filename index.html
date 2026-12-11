@@ -1,0 +1,934 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FIX message analyzer</title>
+<meta name="claude:search" content="An interactive FIX protocol analyzer for FIX 4.2 and FIX 4.4. Paste raw FIX messages or log lines to get a tag-by-tag breakdown with decoded values plus checksum, body length and sequence validation. It links orders across multiple OMS and EMS hops and shows each order as a route tree and a swimlane sequence diagram. Similar to a FIX log parser, FIX decoder or order lifecycle tracer.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;500;600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#1a0f1f;--bg2:#231429;--bg3:#2e1c36;--line:#46324f;--ink:#f7eff9;--mute:#bfadc9;--rose:#ff8fa3;--dusk:#8f7aa8;--ok:#72dca0;--warn:#ffc46b;--err:#ff6b7d;--mono:'JetBrains Mono',ui-monospace,Menlo,Consolas,monospace}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:'Inter Tight',Inter,sans-serif;line-height:1.05;margin:0;font-weight:500}
+button,input,select,textarea{font:inherit;color:inherit}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+pre,.scroll{overflow-x:auto}code,.mono{font-family:var(--mono)}code{overflow-wrap:anywhere}html{scroll-padding-top:72px}
+.btn{min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--bg3);cursor:pointer}.btn:hover{border-color:var(--dusk)}
+.btn.pri{background:var(--rose);color:#2a0d18;border-color:var(--rose);font-weight:600}
+:focus-visible{outline:2px solid var(--rose);outline-offset:2px}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mute);font-weight:500;font-size:13px}
+.b{display:inline-block;padding:1px 9px;border-radius:99px;font-size:13px;line-height:1.6;border:1px solid var(--line);white-space:nowrap}
+.b.ok{color:var(--ok);border-color:#3f7a5a}.b.warn{color:var(--warn);border-color:#8a6a35}.b.err{color:var(--err);border-color:#8a3a46}.b.info{color:var(--mute)}.b.rose{color:var(--rose);border-color:#8a4b58}
+.muted{color:var(--mute)}.small{font-size:13px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;white-space:normal;color:var(--mute);font-size:12px}.stack td:empty{display:none}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head><body>
+
+<style>
+.top{padding:28px 0 18px;display:flex;flex-wrap:wrap;gap:16px 24px;align-items:end;justify-content:space-between}
+.top h1{font-size:clamp(32px,5vw,50px);font-weight:300}.top h1 b{font-weight:600;color:var(--rose)}
+.top p{margin:8px 0 0;color:var(--mute);max-width:62ch}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;padding:4px;background:var(--bg2)}
+.seg button{min-height:44px;min-width:84px;border:0;border-radius:7px;background:none;cursor:pointer;font-family:'Inter Tight';font-size:18px;font-weight:500;color:var(--mute)}
+.seg button[aria-pressed=true]{background:var(--rose);color:#2a0d18}
+.vlabel{font-size:13px;color:var(--mute);margin-bottom:6px}
+</style>
+<header class="wrap top">
+  <div><h1>FIX <b>message</b> analyzer</h1>
+  <p>Paste FIX 4.2 or 4.4 messages or raw log lines. Every tag gets decoded, and orders are traced across each OMS, EMS and broker hop.</p></div>
+  <div><div class="vlabel">Decode as</div><div class="seg" role="group" aria-label="FIX version"><button id="v42" aria-pressed="false">FIX 4.2</button><button id="v44" aria-pressed="true">FIX 4.4</button></div></div>
+</header>
+
+<style>
+.inp{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:14px}
+.inp textarea{width:100%;min-height:190px;resize:vertical;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px;font:13px/1.5 var(--mono);color:var(--ink);white-space:pre;overflow:auto}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
+.opts{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.opts summary{cursor:pointer;min-height:32px;color:var(--mute)}
+.og{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px 20px;margin-top:10px}
+.og label{display:grid;gap:4px;font-size:14px;color:var(--mute)}
+.og input[type=text],.og input[type=number]{min-height:44px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:var(--bg);font-size:16px}
+.chk{display:flex!important;align-items:center;gap:10px;grid-template-columns:none}.chk input{width:22px;height:22px;accent-color:var(--rose)}
+.note{font-size:13px;color:var(--mute);margin-top:8px}
+</style>
+<section class="wrap">
+  <div class="inp">
+    <textarea id="in" spellcheck="false" aria-label="FIX messages" placeholder="8=FIX.4.4|9=...|35=D|49=OMS|56=EMS|...|10=123|&#10;One or more messages. SOH, |, ^A, &lt;SOH&gt; and log-line prefixes are all fine."></textarea>
+    <div class="row">
+      <button class="btn pri" id="go">Analyze</button>
+      <button class="btn" id="s44">Sample: 4.4 multi-hop</button>
+      <button class="btn" id="s42">Sample: 4.2 log</button>
+      <button class="btn" id="clr">Clear</button>
+      <span class="small muted" id="sampnote"></span>
+    </div>
+    <details class="opts"><summary>Linking options</summary>
+      <div class="og">
+        <label>Extra link tags (comma-separated)<input type="text" id="xt" placeholder="e.g. 5001, 9001"></label>
+        <label>Inferred-link time window (seconds)<input type="number" id="win" value="300" min="1"></label>
+        <label class="chk"><input type="checkbox" id="heu" checked>Infer links when no shared ID exists</label>
+        <label class="chk"><input type="checkbox" id="hadm" checked>Hide heartbeats and session messages in lists</label>
+      </div>
+      <p class="note">Orders are linked within a session through ClOrdID (11), OrigClOrdID (41) and OrderID (37). Across hops they link when any ID value repeats (11, 41, 37, 198, 526, 583 and your extra tags). If no ID carries over, an inferred link matches the system that received the parent, plus symbol, side, quantity and timing.</p>
+    </details>
+  </div>
+</section>
+
+<style>
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:18px 0}
+.stats div{background:var(--bg);padding:12px 14px}.stats b{display:block;font:300 34px/1.1 'Inter Tight'}.stats span{font-size:13px;color:var(--mute)}
+.stats .e b{color:var(--err)}.stats .w b{color:var(--warn)}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5;overflow-x:auto}
+.tabs button{min-height:48px;padding:0 16px;border:0;background:none;color:var(--mute);cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap;flex:none}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--rose)}
+.panel{padding:18px 0 60px}.panel[hidden]{display:none}
+.empty{padding:40px 0;color:var(--mute)}
+</style>
+<section class="wrap">
+  <div class="stats" id="stats"></div>
+  <nav class="tabs" role="tablist">
+    <button data-tab="flows" aria-selected="true">Order flow</button>
+    <button data-tab="msgs" aria-selected="false">Messages</button>
+    <button data-tab="iss" aria-selected="false">Issues</button>
+    <button data-tab="sys" aria-selected="false">Systems</button>
+    <button data-tab="dict" aria-selected="false">Tag dictionary</button>
+  </nav>
+
+<style>
+.fam{background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:18px}
+.fh{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;justify-content:space-between}
+.fh h3{font-size:clamp(22px,3vw,30px)}
+.route{font:500 15px var(--mono);color:var(--rose);margin-top:8px;overflow-wrap:anywhere}
+.route i{color:var(--mute);font-style:normal;padding:0 6px}
+.iss{list-style:none;padding:0;margin:12px 0 0;display:grid;gap:6px}
+.iss li{font-size:14px;padding:8px 12px;border-radius:8px;background:var(--bg3);border-left:3px solid var(--mute)}
+.iss li.err{border-color:var(--err)}.iss li.warn{border-color:var(--warn)}.iss li.info{border-color:var(--dusk)}
+.tree{margin-top:14px}
+.leg{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:var(--bg);margin-top:10px}
+.kids{margin-left:14px;padding-left:12px;border-left:2px dashed var(--dusk)}
+.lh{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.hop{font:600 16px var(--mono)}.hop i{color:var(--rose);font-style:normal;padding:0 4px}
+.why{font-size:13px;color:var(--mute);margin-top:4px;overflow-wrap:anywhere}
+.ids{font-size:13px;color:var(--mute);margin-top:6px;overflow-wrap:anywhere}.ids code{color:var(--ink)}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:8px;margin-top:10px}
+.kv div{font-size:13px;color:var(--mute)}.kv b{display:block;font:500 16px var(--mono);color:var(--ink)}
+.bar{height:6px;background:var(--bg3);border-radius:4px;margin-top:10px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ok)}
+.lm{margin-top:8px}.lm summary,.fam>details>summary{cursor:pointer;min-height:36px;display:flex;align-items:center;color:var(--mute);font-size:14px}
+.ml{list-style:none;padding:0;margin:4px 0 0}
+.ml li{display:grid;grid-template-columns:92px minmax(0,1fr);gap:8px;padding:7px 4px;border-top:1px solid var(--line);font-size:13px;cursor:pointer}
+.ml li:hover{background:var(--bg3)}.ml .mono{color:var(--mute)}
+/* swimlane */
+.lane{min-width:calc(var(--n)*150px + 96px);margin-top:8px}
+.lr{display:grid;grid-template-columns:88px minmax(0,1fr);align-items:center;min-height:40px;cursor:pointer}
+.lr:hover{background:var(--bg3)}.lr.hd{cursor:default;background:none;position:sticky;top:0}
+.lt{font:12px var(--mono);color:var(--mute);padding-left:4px}
+.la{position:relative;height:40px}.hd .la{height:auto;display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr))}
+.hd .la div{text-align:center;font:600 13px var(--mono);padding:8px 4px;border-bottom:2px solid var(--dusk);margin:0 6px;overflow-wrap:anywhere}
+.vl{position:absolute;top:0;bottom:0;width:1px;background:var(--line)}
+.ar{position:absolute;top:24px;height:2px;background:var(--dusk)}
+.ar::after{content:"";position:absolute;top:-5px;border:6px solid transparent}
+.ar.r::after{right:-2px;border-left:9px solid var(--dusk);border-right:0}.ar.l::after{left:-2px;border-right:9px solid var(--dusk);border-left:0}
+.ar span{position:absolute;bottom:4px;left:0;right:0;text-align:center;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 10px}
+.ar.c-ord{background:var(--rose)}.ar.c-ord.r::after{border-left-color:var(--rose)}.ar.c-ord.l::after{border-right-color:var(--rose)}
+.ar.c-fill{background:var(--ok)}.ar.c-fill.r::after{border-left-color:var(--ok)}.ar.c-fill.l::after{border-right-color:var(--ok)}
+.ar.c-rej{background:var(--err)}.ar.c-rej.r::after{border-left-color:var(--err)}.ar.c-rej.l::after{border-right-color:var(--err)}
+</style>
+  <div class="panel" id="p-flows"></div>
+
+<style>
+.flt{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px}
+.flt input{min-height:44px;flex:1 1 240px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:var(--bg2);font-size:16px}
+tr.click{cursor:pointer}tr.click:hover td{background:var(--bg2)}
+td.mono,td .mono{font-size:13px}
+.sysin{min-height:40px;width:100%;max-width:220px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);font-size:16px}
+</style>
+  <div class="panel" id="p-msgs" hidden></div>
+  <div class="panel" id="p-iss" hidden></div>
+  <div class="panel" id="p-sys" hidden></div>
+  <div class="panel" id="p-dict" hidden></div>
+</section>
+
+<style>
+#ov{position:fixed;inset:0;background:#0009;z-index:20}
+#dr{position:fixed;top:0;right:0;bottom:0;width:min(780px,100%);background:var(--bg2);border-left:1px solid var(--line);z-index:21;overflow-y:auto;padding:18px 18px 60px}
+#dr[hidden],#ov[hidden]{display:none}
+.dh{display:flex;gap:12px;justify-content:space-between;align-items:start}
+.dh h2{font-size:28px}
+.raw{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;font:12px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;margin-top:12px}
+.meta{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;color:var(--mute);margin-top:10px}.meta b{color:var(--ink);font-weight:500}
+.ft td:first-child{font-family:var(--mono);color:var(--rose);white-space:nowrap}
+.ft .val{font-family:var(--mono);overflow-wrap:anywhere}
+.ft .fn{font-weight:500}.ft .nt{font-size:12px;color:var(--mute);margin-top:2px}
+.ft tr.vbad td{background:#ffc46b14}.ft tr.cust td:nth-child(2){color:var(--mute)}
+</style>
+<div id="ov" hidden></div>
+<aside id="dr" hidden aria-label="Message detail"></aside>
+
+<script>
+{
+const SOH='\x01',enc=new TextEncoder();
+const VERS={'4.2':'FIX.4.2','4.4':'FIX.4.4'};
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let ver='4.4',msgs=[],legs=[],fams=[],aliases={},tab='flows',dq='';
+
+const DICT_SRC=`1|Account|String
+2|AdvId|String
+3|AdvRefID|String
+4|AdvSide|Char
+5|AdvTransType|String
+6|AvgPx|Price
+7|BeginSeqNo|SeqNum
+8|BeginString|String
+9|BodyLength|Length
+10|CheckSum|String
+11|ClOrdID|String
+12|Commission|Amt
+13|CommType|Char
+14|CumQty|Qty
+15|Currency|Currency
+16|EndSeqNo|SeqNum
+17|ExecID|String
+18|ExecInst|MultipleValueString
+19|ExecRefID|String
+20|ExecTransType|Char|2
+21|HandlInst|Char
+22|SecurityIDSource|String|b|IDSource
+23|IOIID|String|b|IOIid
+24|IOIOthSvc|Char|2
+25|IOIQltyInd|Char
+26|IOIRefID|String
+27|IOIQty|String|b|IOIShares
+28|IOITransType|Char
+29|LastCapacity|Char
+30|LastMkt|Exchange
+31|LastPx|Price
+32|LastQty|Qty|b|LastShares
+33|NoLinesOfText|NumInGroup|b|LinesOfText
+34|MsgSeqNum|SeqNum
+35|MsgType|String
+36|NewSeqNo|SeqNum
+37|OrderID|String
+38|OrderQty|Qty
+39|OrdStatus|Char
+40|OrdType|Char
+41|OrigClOrdID|String
+42|OrigTime|UTCTimestamp
+43|PossDupFlag|Boolean
+44|Price|Price
+45|RefSeqNum|SeqNum
+46|RelatdSym|String|2
+47|Rule80A|Char|2
+48|SecurityID|String
+49|SenderCompID|String
+50|SenderSubID|String
+52|SendingTime|UTCTimestamp
+53|Quantity|Qty|b|Shares
+54|Side|Char
+55|Symbol|String
+56|TargetCompID|String
+57|TargetSubID|String
+58|Text|String
+59|TimeInForce|Char
+60|TransactTime|UTCTimestamp
+61|Urgency|Char
+62|ValidUntilTime|UTCTimestamp
+63|SettlType|Char|b|SettlmntTyp
+64|SettlDate|LocalMktDate|b|FutSettDate
+65|SymbolSfx|String
+66|ListID|String
+67|ListSeqNo|Int
+68|TotNoOrders|Int|b|ListNoOrds
+69|ListExecInst|String
+70|AllocID|String
+71|AllocTransType|Char
+72|RefAllocID|String
+73|NoOrders|NumInGroup
+74|AvgPxPrecision|Int
+75|TradeDate|LocalMktDate
+76|ExecBroker|String|2
+77|PositionEffect|Char|b|OpenClose
+78|NoAllocs|NumInGroup
+79|AllocAccount|String
+80|AllocQty|Qty|b|AllocShares
+81|ProcessCode|Char
+82|NoRpts|Int
+83|RptSeq|Int
+84|CxlQty|Qty
+85|NoDlvyInst|NumInGroup
+86|DlvyInst|String|2
+87|AllocStatus|Int
+88|AllocRejCode|Int
+89|Signature|Data
+90|SecureDataLen|Length
+91|SecureData|Data
+92|BrokerOfCredit|String|2
+93|SignatureLength|Length
+94|EmailType|Char
+95|RawDataLength|Length
+96|RawData|Data
+97|PossResend|Boolean
+98|EncryptMethod|Int
+99|StopPx|Price
+100|ExDestination|Exchange
+102|CxlRejReason|Int
+103|OrdRejReason|Int
+104|IOIQualifier|Char
+105|WaveNo|String
+106|Issuer|String
+107|SecurityDesc|String
+108|HeartBtInt|Int
+109|ClientID|String|2
+110|MinQty|Qty
+111|MaxFloor|Qty
+112|TestReqID|String
+113|ReportToExch|Boolean
+114|LocateReqd|Boolean
+115|OnBehalfOfCompID|String
+116|OnBehalfOfSubID|String
+117|QuoteID|String
+118|NetMoney|Amt
+119|SettlCurrAmt|Amt
+120|SettlCurrency|Currency
+121|ForexReq|Boolean
+122|OrigSendingTime|UTCTimestamp
+123|GapFillFlag|Boolean
+124|NoExecs|NumInGroup
+125|CxlType|Char|2
+126|ExpireTime|UTCTimestamp
+127|DKReason|Char
+128|DeliverToCompID|String
+129|DeliverToSubID|String
+130|IOINaturalFlag|Boolean
+131|QuoteReqID|String
+132|BidPx|Price
+133|OfferPx|Price
+134|BidSize|Qty
+135|OfferSize|Qty
+136|NoMiscFees|NumInGroup
+137|MiscFeeAmt|Amt
+138|MiscFeeCurr|Currency
+139|MiscFeeType|Char
+140|PrevClosePx|Price
+141|ResetSeqNumFlag|Boolean
+142|SenderLocationID|String
+143|TargetLocationID|String
+144|OnBehalfOfLocationID|String
+145|DeliverToLocationID|String
+146|NoRelatedSym|NumInGroup
+147|Subject|String
+148|Headline|String
+149|URLLink|String
+150|ExecType|Char
+151|LeavesQty|Qty
+152|CashOrderQty|Qty
+153|AllocAvgPx|Price
+154|AllocNetMoney|Amt
+155|SettlCurrFxRate|Float
+156|SettlCurrFxRateCalc|Char
+157|NumDaysInterest|Int
+158|AccruedInterestRate|Percentage
+159|AccruedInterestAmt|Amt
+160|SettlInstMode|Char
+161|AllocText|String
+162|SettlInstID|String
+163|SettlInstTransType|Char
+164|EmailThreadID|String
+165|SettlInstSource|Char
+167|SecurityType|String
+168|EffectiveTime|UTCTimestamp
+169|StandInstDbType|Int
+170|StandInstDbName|String
+171|StandInstDbID|String
+172|SettlDeliveryType|Int
+192|OrderQty2|Qty
+193|SettlDate2|LocalMktDate|b|FutSettDate2
+194|LastSpotRate|Price
+195|LastForwardPoints|PriceOffset
+196|AllocLinkID|String
+197|AllocLinkType|Int
+198|SecondaryOrderID|String
+199|NoIOIQualifiers|NumInGroup
+200|MaturityMonthYear|MonthYear
+201|PutOrCall|Int|2
+202|StrikePrice|Price
+203|CoveredOrUncovered|Int
+204|CustomerOrFirm|Int|2
+205|MaturityDay|DayOfMonth|2
+206|OptAttribute|Char
+207|SecurityExchange|Exchange
+208|NotifyBrokerOfCredit|Boolean
+209|AllocHandlInst|Int
+210|MaxShow|Qty
+211|PegOffsetValue|Float|b|PegDifference
+212|XmlDataLen|Length
+213|XmlData|Data
+214|SettlInstRefID|String
+215|NoRoutingIDs|NumInGroup
+216|RoutingType|Int
+217|RoutingID|String
+218|Spread|PriceOffset|b|SpreadToBenchmark
+219|Benchmark|Char|2
+223|CouponRate|Percentage
+231|ContractMultiplier|Float
+262|MDReqID|String
+263|SubscriptionRequestType|Char
+264|MarketDepth|Int
+265|MDUpdateType|Int
+267|NoMDEntryTypes|NumInGroup
+268|NoMDEntries|NumInGroup
+269|MDEntryType|Char
+270|MDEntryPx|Price
+271|MDEntrySize|Qty
+272|MDEntryDate|UTCDate
+273|MDEntryTime|UTCTimeOnly
+279|MDUpdateAction|Char
+280|MDEntryRefID|String
+281|MDReqRejReason|Char
+297|QuoteStatus|Int|b|QuoteAckStatus
+298|QuoteCancelType|Int
+299|QuoteEntryID|String
+300|QuoteRejectReason|Int
+336|TradingSessionID|String
+340|TradSesStatus|Int
+347|MessageEncoding|String
+369|LastMsgSeqNumProcessed|SeqNum
+371|RefTagID|Int
+372|RefMsgType|String
+373|SessionRejectReason|Int
+375|ContraBroker|String
+376|ComplianceID|String
+377|SolicitedFlag|Boolean
+378|ExecRestatementReason|Int
+379|BusinessRejectRefID|String
+380|BusinessRejectReason|Int
+381|GrossTradeAmt|Amt
+382|NoContraBrokers|NumInGroup
+383|MaxMessageSize|Length
+384|NoMsgTypes|NumInGroup
+385|MsgDirection|Char
+386|NoTradingSessions|NumInGroup
+387|TotalVolumeTraded|Qty
+388|DiscretionInst|Char
+389|DiscretionOffsetValue|Float|b|DiscretionOffset
+423|PriceType|Int
+424|DayOrderQty|Qty
+425|DayCumQty|Qty
+426|DayAvgPx|Price
+427|GTBookingInst|Int
+432|ExpireDate|LocalMktDate
+434|CxlRejResponseTo|Char
+437|ContraTradeQty|Qty
+438|ContraTradeTime|UTCTimestamp
+439|ClearingFirm|String|2
+440|ClearingAccount|String|2
+442|MultiLegReportingType|Char
+447|PartyIDSource|Char|4
+448|PartyID|String|4
+452|PartyRole|Int|4
+453|NoPartyIDs|NumInGroup|4
+460|Product|Int|4
+461|CFICode|String|4
+523|PartySubID|String|4
+526|SecondaryClOrdID|String|4
+527|SecondaryExecID|String|4
+528|OrderCapacity|Char|4
+529|OrderRestrictions|MultipleValueString|4
+530|MassCancelRequestType|Char|4
+531|MassCancelResponse|Char|4
+541|MaturityDate|LocalMktDate|4
+544|CashMargin|Char|4
+555|NoLegs|NumInGroup|4
+581|AccountType|Int|4
+583|ClOrdLinkID|String|4
+584|MassStatusReqID|String|4
+586|OrigOrdModTime|UTCTimestamp|4
+600|LegSymbol|String|4
+636|WorkingIndicator|Boolean|4
+660|AcctIDSource|Int|4
+790|OrdStatusReqID|String|4
+797|CopyMsgIndicator|Boolean|4
+802|NoPartySubIDs|NumInGroup|4
+803|PartySubIDType|Int|4
+847|TargetStrategy|Int|4
+848|TargetStrategyParameters|String|4
+849|ParticipationRate|Percentage|4
+851|LastLiquidityInd|Int|4
+880|TrdMatchID|String|4`;
+const DICT={};
+for(const l of DICT_SRC.split('\n')){const [t,n,ty,av,n42]=l.trim().split('|');DICT[t]={n,ty,av:av||'b',n42:n42||n}}
+
+const ENUM_SRC={
+35:"0=Heartbeat;1=Test Request;2=Resend Request;3=Reject (session);4=Sequence Reset;5=Logout;6=IOI;7=Advertisement;8=Execution Report;9=Order Cancel Reject;A=Logon;B=News;C=Email;D=New Order Single;E=New Order List;F=Order Cancel Request;G=Order Cancel/Replace Request;H=Order Status Request;J=Allocation@2;J=Allocation Instruction@4;K=List Cancel Request;L=List Execute;M=List Status Request;N=List Status;P=Allocation Instruction Ack;Q=Don't Know Trade;R=Quote Request;S=Quote;T=Settlement Instructions;V=Market Data Request;W=Market Data Snapshot;X=Market Data Incremental Refresh;Y=Market Data Request Reject;Z=Quote Cancel;a=Quote Status Request;b=Quote Acknowledgement@2;b=Mass Quote Acknowledgement@4;c=Security Definition Request;d=Security Definition;e=Security Status Request;f=Security Status;g=Trading Session Status Request;h=Trading Session Status;i=Mass Quote;j=Business Message Reject;k=Bid Request;l=Bid Response;m=List Strike Price;n=XML Message@4;o=Registration Instructions@4;p=Registration Instructions Response@4;q=Order Mass Cancel Request@4;r=Order Mass Cancel Report@4;s=New Order Cross@4;t=Cross Order Cancel/Replace@4;u=Cross Order Cancel Request@4;v=Security Type Request@4;w=Security Types@4;x=Security List Request@4;y=Security List@4;z=Derivative Security List Request@4;AA=Derivative Security List@4;AB=New Order Multileg@4;AC=Multileg Order Cancel/Replace@4;AD=Trade Capture Report Request@4;AE=Trade Capture Report@4;AF=Order Mass Status Request@4;AG=Quote Request Reject@4;AH=RFQ Request@4;AI=Quote Status Report@4;AJ=Quote Response@4;AK=Confirmation@4;AL=Position Maintenance Request@4;AM=Position Maintenance Report@4;AN=Request For Positions@4;AO=Request For Positions Ack@4;AP=Position Report@4;AQ=Trade Capture Report Request Ack@4;AR=Trade Capture Report Ack@4;AS=Allocation Report@4;AT=Allocation Report Ack@4;AU=Confirmation Ack@4;AV=Settlement Instruction Request@4;AW=Assignment Report@4;AX=Collateral Request@4;AY=Collateral Assignment@4;AZ=Collateral Response@4;BA=Collateral Report@4;BB=Collateral Inquiry@4;BC=Network Status Request@4;BD=Network Status Response@4;BE=User Request@4;BF=User Response@4;BG=Collateral Inquiry Ack@4;BH=Confirmation Request@4",
+39:"0=New;1=Partially filled;2=Filled;3=Done for day;4=Canceled;5=Replaced@2;5=Replaced (no longer used in 4.4)@4;6=Pending cancel;7=Stopped;8=Rejected;9=Suspended;A=Pending new;B=Calculated;C=Expired;D=Accepted for bidding;E=Pending replace",
+150:"0=New;1=Partial fill@2;2=Fill@2;3=Done for day;4=Canceled;5=Replace@2;5=Replaced@4;6=Pending cancel;7=Stopped;8=Rejected;9=Suspended;A=Pending new;B=Calculated;C=Expired;D=Restated;E=Pending replace;F=Trade@4;G=Trade correct@4;H=Trade cancel@4;I=Order status@4",
+20:"0=New;1=Cancel;2=Correct;3=Status",
+54:"1=Buy;2=Sell;3=Buy minus;4=Sell plus;5=Sell short;6=Sell short exempt;7=Undisclosed;8=Cross;9=Cross short;A=Cross short exempt@4;B=As defined@4;C=Opposite@4;D=Subscribe@4;E=Redeem@4;F=Lend@4;G=Borrow@4",
+40:"1=Market;2=Limit;3=Stop;4=Stop limit;5=Market on close@2;6=With or without;7=Limit or better;8=Limit with or without;9=On basis;A=On close@2;B=Limit on close@2;C=Forex market@2;D=Previously quoted;E=Previously indicated;F=Forex limit@2;G=Forex swap;H=Forex previously quoted@2;I=Funari;J=Market if touched@4;K=Market with leftover as limit@4;L=Previous fund valuation point@4;M=Next fund valuation point@4;P=Pegged",
+59:"0=Day;1=Good till cancel (GTC);2=At the opening (OPG);3=Immediate or cancel (IOC);4=Fill or kill (FOK);5=Good till crossing (GTX);6=Good till date (GTD);7=At the close@4",
+21:"1=Automated, private, no broker intervention;2=Automated, public, broker intervention OK;3=Manual order, best execution",
+47:"A=Agency single order;B=Short exempt (refer to A type);C=Program, non-index arb, member firm;D=Program, index arb, member firm;E=Registered equity market maker;F=Short exempt (refer to W type);H=Short exempt (refer to I type);I=Individual investor, single order;J=Program, index arb, individual customer;K=Program, non-index arb, individual customer;L=Short exempt (refer to member type);M=Program, index arb, other member;N=Program, non-index arb, other member;O=Competing dealer trades;P=Principal;R=Competing dealer trades;S=Specialist trades;T=Competing dealer trades;U=Program, index arb, other agency;W=All other orders as agent for other member;X=Short exempt (refer to W type);Y=Program, non-index arb, other agency;Z=Short exempt (refer to Y type)",
+528:"A=Agency;G=Proprietary;I=Individual;P=Principal;R=Riskless principal;W=Agent for other member",
+529:"1=Program trade;2=Index arbitrage;3=Non-index arbitrage;4=Competing market maker;5=Market maker/specialist in security;6=Market maker/specialist in underlying;7=Foreign entity;8=External market participant;9=External inter-connected market linkage;A=Riskless arbitrage",
+29:"1=Agent;2=Cross as agent;3=Cross as principal;4=Principal",
+18:"0=Stay on offer side;1=Not held;2=Work;3=Go along;4=Over the day;5=Held;6=Participate, don't initiate;7=Strict scale;8=Try to scale;9=Stay on bid side;A=No cross;B=OK to cross;C=Call first;D=Percent of volume;E=Do not increase (DNI);F=Do not reduce (DNR);G=All or none (AON);H=Reinstate on system failure@4;I=Institutions only;J=Reinstate on trading halt@4;K=Cancel on trading halt@4;L=Last peg;M=Mid-price peg;N=Non-negotiable;O=Opening peg;P=Market peg;Q=Cancel on system failure@4;R=Primary peg;S=Suspend;T=Fixed peg to local BBO@4;U=Customer display instruction;V=Netting;W=Peg to VWAP;X=Trade along@4;Y=Try to stop@4;Z=Cancel if not best@4;a=Trailing stop peg@4;b=Strict limit@4;c=Ignore price validity checks@4;d=Peg to limit price@4;e=Work to target strategy@4",
+22:"1=CUSIP;2=SEDOL;3=QUIK;4=ISIN;5=RIC;6=ISO currency;7=ISO country;8=Exchange symbol;9=CTA;A=Bloomberg symbol;B=Wertpapier;C=Dutch;D=Valoren;E=Sicovam;F=Belgian;G=Common (Clearstream/Euroclear);H=Clearing house@4;I=ISDA FpML@4;J=OPRA@4",
+13:"1=Per unit;2=Percent;3=Absolute;4=Percentage waived, cash discount@4;5=Percentage waived, enhanced units@4;6=Points per bond or contract@4",
+98:"0=None/other;1=PKCS;2=DES;3=PKCS/DES;4=PGP/DES;5=PGP/DES-MD5;6=PEM/DES-MD5",
+102:"0=Too late to cancel;1=Unknown order;2=Broker option@2;2=Broker/exchange option@4;3=Already pending cancel or replace;4=Unable to process mass cancel@4;5=OrigOrdModTime mismatch@4;6=Duplicate ClOrdID@4;99=Other@4",
+103:"0=Broker option@2;0=Broker/exchange option@4;1=Unknown symbol;2=Exchange closed;3=Order exceeds limit;4=Too late to enter;5=Unknown order;6=Duplicate order;7=Duplicate of verbally communicated order;8=Stale order;9=Trade along required@4;10=Invalid investor ID@4;11=Unsupported order characteristic@4;12=Surveillance option@4;13=Incorrect quantity@4;14=Incorrect allocated quantity@4;15=Unknown account@4;99=Other@4",
+434:"1=Order cancel request;2=Order cancel/replace request",
+373:"0=Invalid tag number;1=Required tag missing;2=Tag not defined for this message type;3=Undefined tag;4=Tag without value;5=Value incorrect (out of range);6=Incorrect data format;7=Decryption problem;8=Signature problem;9=CompID problem;10=SendingTime accuracy problem;11=Invalid MsgType;12=XML validation error@4;13=Tag appears more than once@4;14=Tag out of required order@4;15=Repeating group fields out of order@4;16=Incorrect NumInGroup count@4;17=Non-data value includes field delimiter@4;99=Other@4",
+380:"0=Other;1=Unknown ID;2=Unknown security;3=Unsupported message type;4=Application not available;5=Conditionally required field missing;6=Not authorized@4;7=DeliverTo firm not available@4",
+378:"0=GT corporate action;1=GT renewal/restatement;2=Verbal change;3=Repricing of order;4=Broker option;5=Partial decline of OrderQty;6=Cancel on trading halt@4;7=Cancel on system failure@4;8=Market (exchange) option@4;9=Canceled, not best@4;10=Warehouse recap@4;99=Other@4",
+77:"O=Open;C=Close;R=Rolled@4;F=FIFO@4",
+204:"0=Customer;1=Firm",
+201:"0=Put;1=Call",
+167:"CS=Common stock;PS=Preferred stock;FUT=Future;OPT=Option;CORP=Corporate bond;GOVT=Government bond;MF=Mutual fund;WAR=Warrant;TBILL=Treasury bill;TNOTE=Treasury note;TBOND=Treasury bond;MUNI=Municipal bond;CD=Certificate of deposit;CP=Commercial paper;FOR=Foreign exchange contract;REPO=Repurchase agreement;MLEG=Multi-leg instrument@4;CASH=Cash@4",
+63:"0=Regular;1=Cash;2=Next day;3=T+2;4=T+3;5=T+4;6=Future;7=When and if issued;8=Seller's option;9=T+5",
+71:"0=New;1=Replace;2=Cancel;3=Preliminary@2;4=Calculated@2;5=Calculated without preliminary@2",
+87:"0=Accepted;1=Rejected@2;1=Block level reject@4;2=Partial accept@2;2=Account level reject@4;3=Received;4=Incomplete@4;5=Rejected by intermediary@4",
+127:"A=Unknown symbol;B=Wrong side;C=Quantity exceeds order;D=No matching order;E=Price exceeds limit;F=Calculation difference@4;Z=Other",
+385:"S=Send;R=Receive",
+388:"0=Related to displayed price;1=Related to market price;2=Related to primary price;3=Related to local primary price;4=Related to midpoint price;5=Related to last trade price;6=Related to VWAP@4",
+423:"1=Percentage;2=Per unit;3=Fixed amount;4=Discount@4;5=Premium@4;6=Spread@4;7=TED price@4;8=TED yield@4;9=Yield@4;10=Fixed cabinet trade price@4;11=Variable cabinet trade price@4",
+447:"B=BIC;C=Generally accepted market participant ID;D=Proprietary/custom code;E=ISO country code;F=Settlement entity location;G=MIC;H=CSD participant/member code;1=Korean investor ID;2=Taiwanese QFII ID;3=Taiwanese trading account;4=Malaysian central depository;5=Chinese B share;6=UK national insurance/pension;7=US social security;8=US employer ID;9=Australian business number;A=Australian tax file number",
+452:"1=Executing firm;2=Broker of credit;3=Client ID;4=Clearing firm;5=Investor ID;6=Introducing firm;7=Entering firm;8=Locate/lending firm;9=Fund manager client ID;10=Settlement location;11=Order origination trader;12=Executing trader;13=Order origination firm;14=Giveup clearing firm;15=Correspondent clearing firm;16=Executing system;17=Contra firm;18=Contra clearing firm;19=Sponsoring firm;20=Underlying contra firm;21=Clearing organization;22=Exchange;24=Customer account;25=Correspondent clearing organization;26=Correspondent broker;27=Buyer/seller;28=Custodian;29=Intermediary;30=Agent;31=Sub-custodian;32=Beneficiary;33=Interested party;34=Regulatory body;35=Liquidity provider;36=Entering trader;37=Contra trader;38=Position account",
+851:"1=Added liquidity;2=Removed liquidity;3=Liquidity routed out",
+442:"1=Single security;2=Individual leg of multi-leg;3=Multi-leg security",
+544:"1=Cash;2=Margin open;3=Margin close",
+847:"1=VWAP;2=Participate;3=Mitigate risk",
+263:"0=Snapshot;1=Snapshot + updates;2=Disable previous",
+265:"0=Full refresh;1=Incremental refresh",
+269:"0=Bid;1=Offer;2=Trade;3=Index value;4=Opening price;5=Closing price;6=Settlement price;7=Session high;8=Session low;9=Session VWAP;A=Imbalance@4;B=Trade volume@4;C=Open interest@4",
+279:"0=New;1=Change;2=Delete",
+281:"0=Unknown symbol;1=Duplicate MDReqID;2=Insufficient bandwidth;3=Insufficient permissions;4=Unsupported SubscriptionRequestType;5=Unsupported MarketDepth;6=Unsupported MDUpdateType;7=Unsupported AggregatedBook;8=Unsupported MDEntryType",
+81:"0=Regular;1=Soft dollar;2=Step-in;3=Step-out;4=Soft-dollar step-in;5=Soft-dollar step-out;6=Plan sponsor",
+165:"1=Broker's instructions;2=Institution's instructions;3=Investor@4",
+4:"B=Buy;S=Sell;X=Cross;T=Trade",5:"N=New;C=Cancel;R=Replace",28:"N=New;C=Cancel;R=Replace",25:"L=Low;M=Medium;H=High",
+61:"0=Normal;1=Flash;2=Background",94:"0=New;1=Reply;2=Admin reply",
+160:"0=Default;1=Standing instructions provided;2=Specific allocation account overriding;3=Specific allocation account standing;4=Specific order for a single account@4;5=Request reject@4",
+209:"1=Match;2=Forward;3=Forward and match",203:"0=Covered;1=Uncovered",
+104:"A=All or none;B=Market on close;C=At the close;D=VWAP;I=In touch with;L=Limit;M=More behind;O=At the open;P=Taking a position;Q=At the market;R=Ready to trade;S=Portfolio shown;T=Through the day;V=Versus;W=Indication;X=Crossing opportunity;Y=At the midpoint;Z=Pre-open",
+340:"0=Unknown@4;1=Halted;2=Open;3=Closed;4=Pre-open;5=Pre-close;6=Request rejected@4",
+460:"1=Agency;2=Commodity;3=Corporate;4=Currency;5=Equity;6=Government;7=Index;8=Loan;9=Money market;10=Mortgage;11=Municipal;12=Other;13=Financing",
+660:"1=BIC;2=SID code;3=TFM (GSPTA);4=OMGEO (Alert ID);5=DTCC code;99=Other",
+125:"P=Partial cancel;F=Full cancel",
+139:"1=Regulatory (e.g. SEC);2=Tax;3=Local commission;4=Exchange fees;5=Stamp;6=Levy;7=Other;8=Markup;9=Consumption tax;10=Per transaction@4;11=Conversion@4;12=Agent@4",
+156:"M=Multiply;D=Divide",163:"N=New;C=Cancel;R=Replace;T=Restate@4"
+};
+const OPEN=new Set(['167','63']);
+const ENUM={};
+for(const [t,s] of Object.entries(ENUM_SRC))ENUM[t]=s.split(';').map(x=>{const i=x.indexOf('=');let l=x.slice(i+1),av='b';const m=l.match(/@([24])$/);if(m){av=m[1];l=l.slice(0,-2)}return {c:x.slice(0,i),l,av}});
+
+const GROUPS={453:[448,447,452,802],802:[523,803],78:[79,661,736,467,80,154,161,153],382:[375,337,437,438,655],136:[137,138,139,891],268:[279,269,278,280,55,270,15,271,272,273,274,275,336,276,277,282,283,284,286,287,288,289,290,58,346],267:[269],146:[55,65,48,22,167,200,205,201,202,206,231,207,106,107,140],73:[11,526,67,1,78,55,54,38,40,44],555:[600,601,602,603,623,624,556,654,566,587,588],232:[233,234],386:[336,625],215:[216,217],199:[104],33:[58,354,355],124:[17],384:[372,385],85:[165,787,781]};
+const REQ={D:[[11,21,55,54,60,40],[11,55,54,60,40]],F:[[41,11,55,54,60],[41,11,55,54,60]],G:[[41,11,21,55,54,60,40],[41,11,55,54,60,40]],8:[[37,17,20,150,39,55,54,151,14,6],[37,17,150,39,55,54,151,14,6]],9:[[37,11,41,39,434],[37,11,41,39,434]],A:[[98,108],[98,108]],2:[[7,16],[7,16]],4:[[36],[36]],1:[[112],[112]],3:[[45],[45]],j:[[372,380],[372,380]],Q:[[37,17,54,55],[37,17,54,55]],H:[[11,55,54],[11,54]]};
+const NOTES={8:'Protocol version. Must be the first field.',9:'Byte count from after this field up to and including the delimiter before 10=.',10:'Sum of every byte before 10=, modulo 256, as three digits.',34:'Sequence number for this direction of the session. A gap triggers a ResendRequest (35=2).',49:'Who sent this message on this session.',56:'Who receives it on this session.',52:'When the message was sent (UTC).',60:'When the business event happened (UTC).',11:'Assigned by the order sender. Every cancel or replace gets a new one, and the previous one moves to 41.',41:'ClOrdID of the order being cancelled or replaced. This is how a replace chain links together.',37:'Assigned by the receiving side (EMS or broker). Stays the same for the life of the order, across replaces.',17:'Unique ID of this execution report.',19:'The ExecID being cancelled or corrected.',526:'Often carries the upstream (parent) ClOrdID when an EMS or broker routes the order onward.',198:'Additional order ID, often the downstream venue or exchange order ID.',583:'Groups related orders, such as one-cancels-other.',150:'What this report is about. In 4.4 every fill is F=Trade; in 4.2 fills are 1 (partial) or 2 (fill).',39:'State of the whole order after this event.',20:'4.2 only. Removed in 4.4, where corrections use ExecType G and H.',14:'Total quantity filled so far.',151:'Quantity still open. Zero once the order is done.',6:'Volume-weighted average price of all fills so far.',32:'Quantity of this single fill.',31:'Price of this single fill.',47:'4.2 only. In 4.4 it is replaced by OrderCapacity (528) and OrderRestrictions (529).',21:'Required on orders in 4.2, optional in 4.4.',43:'Y means this may be a duplicate, resent after a sequence gap.',97:'Y means a possible resend of an application message under a new sequence number.',122:'Original SendingTime. Required when PossDupFlag=Y.',115:'Original sender when a hub or network forwards the message.',128:'Final recipient when sending through a hub or network.',100:'Where the order should be routed (exchange or venue).',30:'Market where this fill happened.',851:'Whether this fill added or removed liquidity.',453:'Start of the Parties group. Each party has PartyID (448), PartyIDSource (447) and PartyRole (452).',1:'Account the order belongs to.',109:'4.2 only. In 4.4 use the Parties group (453) with PartyRole 3.',76:'4.2 only. In 4.4 use the Parties group (453) with PartyRole 1.',434:'Whether the rejected request was a cancel or a cancel/replace.',45:'Sequence number of the message being rejected.',371:'Tag that caused the reject.',38:'Total order quantity. On a replace this is the new total, not the change.'};
+const ADMIN=new Set(['0','1','2','4','5','A']);
+const ORD=new Set(['D','F','G','8','9','H','Q','AB','AC']);
+const JUNK=new Set(['','NONE','0','N/A','NA','UNKNOWN','NULL','-','*']);
+const TERM=new Set(['2','3','4','8','C']);
+
+const okAv=(av,v)=>av==='b'||(av==='2'&&v==='4.2')||(av==='4'&&v==='4.4');
+function nameOf(t,v=ver){const d=DICT[t];return d?(v==='4.2'?d.n42:d.n):''}
+function enumOne(t,c,v=ver){const L=ENUM[t];if(!L||c==null)return null;const h=L.find(e=>e.c===c&&okAv(e.av,v))||L.find(e=>e.c===c);return h?{l:h.l,bad:!okAv(h.av,v)}:null}
+const lbl=(t,c)=>{const e=enumOne(String(t),c);return e?e.l:(c??'')};
+function parseTs(s){const m=s&&s.match(/^(\d{4})(\d{2})(\d{2})-(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?$/);if(!m)return null;return Date.UTC(+m[1],m[2]-1,+m[3],+m[4],+m[5],+m[6])+(m[7]?+(m[7]+'00').slice(0,3):0)}
+const fmtT=ms=>ms==null?'—':new Date(ms).toISOString().slice(11,23);
+function fq(v){if(v==null||v==='')return '—';const n=+v;return isFinite(n)?n.toLocaleString('en-US',{maximumFractionDigits:6}):esc(v)}
+function decode(t,val,v=ver){
+  const d=DICT[t];
+  if(d&&d.ty==='Boolean')return val==='Y'?{text:'Yes'}:val==='N'?{text:'No'}:{text:'',unk:true};
+  if(d&&d.ty==='UTCTimestamp'){const x=parseTs(val);return x==null?{text:'Not a valid UTC timestamp',unk:true}:{text:new Date(x).toISOString().replace('T',' ').replace('Z',' UTC')}}
+  if(!ENUM[t])return null;
+  const parts=d&&d.ty==='MultipleValueString'?val.split(' ').filter(Boolean):[val];
+  const out=[];let bad=false,unk=false;
+  for(const p of parts){const e=enumOne(t,p,v);if(!e){if((t==='847'&&+p>=1000)||OPEN.has(t))out.push(p);else{out.push('Unknown value '+p);unk=true}}else{out.push(e.l+(e.bad?` (not in FIX ${v})`:''));if(e.bad)bad=true}}
+  return {text:out.join(', '),bad,unk};
+}
+
+/* ---------- extraction ---------- */
+const reEsc=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+function splitFields(seg,d){
+  const parts=d.length&&d.trim()===''?seg.split(/\s+/):seg.split(d);
+  return parts.filter(p=>p.length).map(p=>{const i=p.indexOf('=');const t=p.slice(0,i).trim();return (i<1||!/^\d+$/.test(t))?{t:'?',v:p,raw:p,bad:true}:{t,v:p.slice(i+1),raw:p}});
+}
+function extract(text){
+  text=text.replace(/\r/g,'');const out=[];const re=/8=FIXT?\.\d\.\d(?:SP\d)?/g;const st=[];let m;
+  while((m=re.exec(text)))st.push(m.index);
+  if(st.length){
+    st.forEach((s,k)=>{
+      let seg=text.slice(s,k+1<st.length?st[k+1]:text.length);
+      const dm=seg.match(/^8=FIXT?\.\d\.\d(?:SP\d)?([\s\S]{1,8}?)9=\d/);
+      const d=dm&&dm[1]?dm[1]:'|';
+      const cm=seg.match(new RegExp(reEsc(d)+'10=\\d{3}'));
+      if(cm)seg=seg.slice(0,cm.index+cm[0].length);
+      else if(!d.includes('\n')){const nl=seg.indexOf('\n');if(nl>0)seg=seg.slice(0,nl)}
+      const ls=text.lastIndexOf('\n',s-1)+1;let prefix=text.slice(ls,s).trim();if(/\d+=/.test(prefix))prefix='';
+      out.push({fields:splitFields(d.trim()===''?seg.trim():seg.replace(/\n/g,'').trim(),d),delim:d,prefix});
+    });
+  } else {
+    for(const line of text.split('\n')){
+      if(!/\d+=/.test(line))continue;
+      let best='|',bn=0;
+      for(const c of ['\x01','^A','<SOH>','|',';','\t',',',' ']){const k=(line.match(new RegExp(reEsc(c)+'\\d+=','g'))||[]).length;if(k>bn){bn=k;best=c}}
+      const i0=line.search(/\d+=/);out.push({fields:splitFields(line.slice(i0).trim(),best),delim:best,prefix:line.slice(0,i0).trim()});
+    }
+  }
+  return out;
+}
+function annot(fs){const st=[];return fs.map(f=>{
+  while(st.length&&!st[st.length-1].mem.has(f.t))st.pop();
+  let ni=false;if(st.length&&f.t===st[st.length-1].first){st[st.length-1].n++;ni=true}
+  const o={...f,d:st.length,inst:st.length?st[st.length-1].n:0,ni};
+  const g=GROUPS[f.t];if(g&&+f.v>0)st.push({mem:new Set(g.map(String)),first:String(g[0]),n:0});
+  return o})}
+function build(r,i){
+  const m={i,fields:annot(r.fields),delim:r.delim,prefix:r.prefix,issues:[],map:{}};
+  for(const f of m.fields)if(!f.bad&&!(f.t in m.map))m.map[f.t]=f.v;
+  const g=t=>m.map[t];
+  m.type=g(35)||'?';m.psender=g(49)||'?';m.ptarget=g(56)||'?';
+  m.sender=g(115)||m.psender;m.target=g(128)||m.ptarget;
+  m.t=parseTs(g(52))??parseTs(g(60));m.seq=g(34)?+g(34):null;
+  m.pipe=m.fields.map(f=>f.raw??(f.t+'='+f.v)).join('|');
+  return m;
+}
+function validate(m){
+  const add=(sev,msg,tag)=>m.issues.push({sev,msg,tag});const F=m.fields;const idx=t=>F.findIndex(f=>f.t===t);
+  if(F[0]?.t!=='8')add('err','BeginString (8) is not the first field','8');
+  if(F[1]?.t!=='9')add('err','BodyLength (9) is not the second field','9');
+  if(F[2]?.t!=='35')add('err','MsgType (35) is not the third field','35');
+  if(F.length&&F[F.length-1].t!=='10')add('warn','CheckSum (10) is not the last field, so the message may be truncated','10');
+  const bs=m.map[8];if(bs&&bs!==VERS[ver])add('warn',`Message says ${bs} but is being decoded as FIX ${ver}`,'8');
+  const i9=idx('9'),i10=idx('10');
+  if(i9>=0&&i10>i9){const body=F.slice(i9+1,i10).map(f=>f.t+'='+f.v+SOH).join('');const len=enc.encode(body).length;m.calcLen=len;if(+m.map[9]!==len)add('err',`BodyLength says ${m.map[9]} but the body is ${len} bytes`,'9')}
+  if(i10>=0){const pre=F.slice(0,i10).map(f=>f.t+'='+f.v+SOH).join('');let s=0;for(const b of enc.encode(pre))s+=b;const cs=String(s%256).padStart(3,'0');m.calcCs=cs;if(m.map[10]!==cs)add('err',`CheckSum says ${m.map[10]} but calculates to ${cs}`,'10')}
+  for(const t of ['35','49','56','34','52'])if(!(t in m.map))add(t==='52'?'warn':'err',`Required header field ${t} ${nameOf(t)} is missing`,t);
+  const mt=enumOne('35',m.type);
+  if(!mt)add('warn',`MsgType ${m.type} is not a standard FIX ${ver} message`,'35');else if(mt.bad)add('warn',`MsgType ${m.type} (${mt.l}) is not defined in FIX ${ver}`,'35');
+  const req=REQ[m.type]?.[ver==='4.2'?0:1];
+  if(req)for(const t of req)if(!(String(t) in m.map))add('warn',`${nameOf(t)} (${t}) is required on ${mt?mt.l:m.type} but missing`,String(t));
+  if((m.type==='D'||m.type==='G')&&!('38' in m.map)&&!('152' in m.map))add('warn','No OrderQty (38) or CashOrderQty (152)','38');
+  const seen={};
+  for(const f of F){
+    if(f.bad){add('err',`Malformed field "${f.raw}"`);continue}
+    const d=DICT[f.t],n=+f.t;
+    if(!d)f.note=n>=5000&&n<=9999?'User-defined tag (5000–9999)':n>=10000?'Firm-internal tag (10000+)':'Not in this dictionary';
+    else if(!okAv(d.av,ver)){add('warn',`Tag ${f.t} ${d.n} is not defined in FIX ${ver}`+(d.av==='4'?' (added in 4.3/4.4)':' (removed in 4.4)'),f.t);f.verBad=true}
+    if(f.v==='')add('err',`Tag ${f.t} has no value`,f.t);
+    const dec=decode(f.t,f.v);f.dec=dec;
+    if(dec&&dec.unk)add('warn',`"${f.v}" is not a valid value for ${nameOf(f.t)||'tag'} (${f.t})`,f.t);
+    else if(dec&&dec.bad)add('warn',`${nameOf(f.t)} (${f.t}) value ${f.v} is not valid in FIX ${ver}`,f.t);
+    if(f.d===0){seen[f.t]=(seen[f.t]||0)+1;if(seen[f.t]===2)add('warn',`Tag ${f.t} ${nameOf(f.t)} appears more than once outside a repeating group`,f.t)}
+  }
+}
+function seqCheck(){
+  const st={};
+  for(const m of msgs){
+    if(m.seq==null)continue;const k=m.psender+' → '+m.ptarget;const exp=st[k];
+    if(m.type==='A'&&m.map[141]==='Y'){st[k]=m.seq+1;continue}
+    if(exp!=null&&m.map[43]!=='Y'){
+      if(m.seq>exp)m.issues.push({sev:'info',msg:`Sequence gap on ${k}: expected ${exp}, got ${m.seq}. ${m.seq-exp} message(s) missing, or the log is partial`,tag:'34'});
+      else if(m.seq<exp)m.issues.push({sev:'warn',msg:`MsgSeqNum ${m.seq} on ${k} is lower than expected ${exp} without PossDupFlag=Y`,tag:'34'});
+    }
+    st[k]=m.type==='4'&&m.map[36]?+m.map[36]:Math.max(exp??0,m.seq+1);
+  }
+}
+
+/* ---------- order linking ---------- */
+const byTime=(a,b)=>(a.t!=null&&b.t!=null&&a.t!==b.t)?a.t-b.t:a.i-b.i;
+const ns=s=>(s==='5'||s==='6')?'2':s;
+function legInfo(L){
+  const ms=L.msgs.sort(byTime);
+  const nos=ms.find(m=>m.type==='D'||m.type==='AB');
+  if(nos){L.client=nos.from;L.exec=nos.to}
+  else{const f=ms[0];if(f.type==='8'||f.type==='9'){L.client=f.to;L.exec=f.from}else{L.client=f.from;L.exec=f.to}}
+  L.hasNOS=!!nos;L.nos=nos;
+  const pick=t=>{let v;for(const m of ms)if(m.map[t]!=null&&m.type!=='9')v=m.map[t];return v};
+  const first=t=>{for(const m of ms)if(m.map[t]!=null)return m.map[t]};
+  L.cl=[...new Set(ms.filter(m=>m.from===L.client&&['D','G','F','AB','AC'].includes(m.type)).map(m=>m.map[11]).filter(Boolean))];
+  if(!L.cl.length)L.cl=[...new Set(ms.map(m=>m.map[11]).filter(Boolean))];
+  L.oid=[...new Set(ms.map(m=>m.map[37]).filter(v=>v&&!JUNK.has(v.toUpperCase())))];
+  L.sym=first('55');L.side=first('54');L.ordType=pick('40');L.px=pick('44');L.tif=pick('59');L.acct=first('1');
+  const ers=ms.filter(m=>m.type==='8');const le=ers[ers.length-1];
+  L.qty=le&&le.map[38]?+le.map[38]:(pick('38')!=null?+pick('38'):null);
+  L.maxQty=Math.max(0,...ms.map(m=>+m.map[38]||0));
+  L.status=le?le.map[39]:null;L.cum=le&&le.map[14]!=null?+le.map[14]:0;L.leaves=le&&le.map[151]!=null?+le.map[151]:null;L.avg=le&&le.map[6]!=null?+le.map[6]:null;
+  const fills=ers.filter(m=>+m.map[32]>0&&['1','2','F'].includes(m.map[150])&&(!m.map[20]||m.map[20]==='0'));
+  L.nFills=fills.length;L.fillSum=fills.reduce((a,m)=>a+ +m.map[32],0);L.hasCorr=ers.some(m=>['G','H'].includes(m.map[150])||['1','2'].includes(m.map[20]));
+  L.start=ms[0].t;L.nosT=nos?nos.t:L.start;L.firstI=ms[0].i;
+  L.kids=[];L.parent=null;L.link=null;L.issues=[];
+}
+function linkOrders(){
+  const SYS=c=>(aliases[c]||'').trim()||c;
+  for(const m of msgs){m.from=SYS(m.sender);m.to=SYS(m.target);m.sk=[m.from,m.to].sort().join(' ⇄ ');m.leg=null}
+  const par={};const add=x=>{if(!(x in par))par[x]=x;return x};
+  const find=x=>{while(par[x]!==x){par[x]=par[par[x]];x=par[x]}return x};
+  const uni=(a,b)=>{a=find(a);b=find(b);if(a!==b)par[b]=a};
+  const om=msgs.filter(m=>ORD.has(m.type));
+  for(const m of om){
+    const k=[];for(const t of ['11','41']){const v=m.map[t];if(v&&!JUNK.has(v.toUpperCase()))k.push(m.sk+'|C|'+v)}
+    const o=m.map[37];if(o&&!JUNK.has(o.toUpperCase()))k.push(m.sk+'|O|'+o);
+    if(!k.length)k.push('solo|'+m.i);k.forEach(add);for(let j=1;j<k.length;j++)uni(k[0],k[j]);m._k=k[0];
+  }
+  const lm=new Map();
+  for(const m of om){const r=find(m._k);if(!lm.has(r))lm.set(r,{id:lm.size,msgs:[],sk:m.sk});const L=lm.get(r);L.msgs.push(m);m.leg=L}
+  legs=[...lm.values()];
+  for(const m of msgs){
+    if(m.leg)continue;
+    if((m.type==='3'||m.type==='j')&&m.map[45]){const ref=msgs.filter(x=>x.i<m.i&&x.psender===m.ptarget&&x.ptarget===m.psender&&x.seq===+m.map[45]).pop();if(ref){m.ref=ref;if(ref.leg){m.leg=ref.leg;ref.leg.msgs.push(m);continue}}}
+    if(m.type==='j'&&m.map[379]){const v=m.map[379];const L=legs.find(L=>L.sk===m.sk&&L.msgs.some(x=>x.map[11]===v||x.map[37]===v));if(L){m.leg=L;L.msgs.push(m)}}
+  }
+  legs.forEach(legInfo);
+  // exact cross-hop links
+  const extra=$('#xt').value.split(/[\s,]+/).filter(x=>/^\d+$/.test(x));
+  const cross=['11','41','37','198','526','583',...extra];
+  const vi=new Map();
+  for(const L of legs)for(const m of L.msgs)for(const t of cross){const v=m.map[t];if(!v||v.length<3||JUNK.has(v.toUpperCase()))continue;if(!vi.has(v))vi.set(v,[]);const a=vi.get(v);if(!a.some(e=>e.L===L))a.push({L,t})}
+  const edges=new Map();
+  const orient=(a,b)=>a.exec===b.client?[a,b]:b.exec===a.client?[b,a]:((a.nosT??a.firstI)<=(b.nosT??b.firstI)?[a,b]:[b,a]);
+  for(const [v,a] of vi){
+    if(new Set(a.map(e=>e.L.sk)).size<2)continue;
+    for(let x=0;x<a.length;x++)for(let y=x+1;y<a.length;y++){
+      if(a[x].L.sk===a[y].L.sk)continue;
+      const [p,c]=orient(a[x].L,a[y].L);const ep=p===a[x].L?a[x]:a[y],ec=p===a[x].L?a[y]:a[x];
+      const k=p.id+'>'+c.id;if(edges.has(k)||edges.has(c.id+'>'+p.id))continue;
+      edges.set(k,{p,c,inf:false,why:`${v} is ${nameOf(ep.t)} (${ep.t}) upstream and ${nameOf(ec.t)} (${ec.t}) here`});
+    }
+  }
+  const inc={};for(const e of edges.values())(inc[e.c.id]=inc[e.c.id]||[]).push(e);
+  if($('#heu').checked){
+    const win=(+$('#win').value||300)*1000;
+    for(const C of legs){
+      if(inc[C.id]||!C.hasNOS)continue;let best=null,bs=Infinity;
+      for(const P of legs){
+        if(P===C||P.sk===C.sk||P.exec!==C.client||P.sym!==C.sym||ns(P.side)!==ns(C.side))continue;
+        if(P.maxQty&&C.maxQty&&C.maxQty>P.maxQty)continue;
+        let sc;
+        if(C.nosT!=null&&P.nosT!=null){const dt=C.nosT-P.nosT;if(dt<-2000||dt>win)continue;sc=Math.abs(dt)}else{if(C.firstI<P.firstI)continue;sc=(C.firstI-P.firstI)*1e9}
+        if(sc<bs){bs=sc;best=P}
+      }
+      if(best){const dt=C.nosT!=null&&best.nosT!=null?((C.nosT-best.nosT)/1000).toFixed(1)+'s':'later in the log';const e={p:best,c:C,inf:true,why:`No shared ID. ${C.client} received the parent and sent this ${C.sym} ${lbl(54,C.side)} order ${dt} after it, for ${fq(C.maxQty)} of ${fq(best.maxQty)}`};edges.set(best.id+'>'+C.id,e);(inc[C.id]=inc[C.id]||[]).push(e)}
+    }
+  }
+  const isAnc=(a,b)=>{for(let x=b;x;x=x.parent)if(x===a)return true;return false};
+  for(const L of legs){const es=(inc[L.id]||[]).sort((a,b)=>a.inf-b.inf);for(const e of es){if(isAnc(L,e.p))continue;L.parent=e.p;L.link=e;e.p.kids.push(L);break}}
+  // families
+  const roots=legs.filter(L=>!L.parent).sort((a,b)=>(a.start??0)-(b.start??0)||a.firstI-b.firstI);
+  fams=roots.map((R,fi)=>{
+    const all=[];const walk=(L,d)=>{L.depth=d;L.fam=fi;all.push(L);L.kids.sort((a,b)=>(a.nosT??0)-(b.nosT??0));L.kids.forEach(k=>walk(k,d+1))};walk(R,0);
+    const ms=[...new Set(all.flatMap(L=>L.msgs))].sort(byTime);
+    const cd={};const seen=(s,d,t)=>{if(!(s in cd)||cd[s].d>d)cd[s]={d,t}};
+    for(const L of all){seen(L.client,L.depth,L.start);seen(L.exec,L.depth+1,L.start)}
+    for(const m of ms){seen(m.from,99,m.t);seen(m.to,99,m.t)}
+    const cols=Object.keys(cd).sort((a,b)=>cd[a].d-cd[b].d||(cd[a].t??0)-(cd[b].t??0));
+    const lv=[];for(const L of all){(lv[L.depth]=lv[L.depth]||new Set([L.client]));(lv[L.depth+1]=lv[L.depth+1]||new Set()).add(L.exec)}
+    return {id:fi,root:R,legs:all,msgs:ms,cols,levels:lv.map(s=>[...s]),issues:[]};
+  });
+  for(const f of fams)for(const L of f.legs)legChecks(L,f);
+}
+function legChecks(L,f){
+  const add=(sev,msg)=>{L.issues.push({sev,msg});f.issues.push({sev,msg:`${L.client} → ${L.exec}: ${msg}`})};
+  if(L.qty&&L.cum>L.qty)add('err',`Overfilled: CumQty ${fq(L.cum)} exceeds OrderQty ${fq(L.qty)}`);
+  if(L.qty&&L.leaves!=null&&L.status&&!TERM.has(L.status)&&Math.abs(L.cum+L.leaves-L.qty)>1e-9)add('warn',`CumQty ${fq(L.cum)} + LeavesQty ${fq(L.leaves)} does not equal OrderQty ${fq(L.qty)}`);
+  if(L.nFills&&!L.hasCorr&&Math.abs(L.fillSum-L.cum)>1e-9)add('warn',`Fills in the log add up to ${fq(L.fillSum)} but CumQty is ${fq(L.cum)}. Execution reports may be missing`);
+  if(L.kids.length){
+    const kc=L.kids.reduce((a,k)=>a+k.cum,0),kq=L.kids.reduce((a,k)=>a+(k.qty||0),0);
+    if(kc>L.cum+1e-9)add('warn',`Child orders are filled ${fq(kc)} but only ${fq(L.cum)} was reported upstream. ${fq(kc-L.cum)} not yet passed back to ${L.client}`);
+    else if(kc<L.cum-1e-9)add('warn',`Upstream reports ${fq(L.cum)} filled but child orders only show ${fq(kc)}. Check for a manual fill, or a route missing from the log`);
+    if(L.qty&&kq>L.qty+1e-9)add('warn',`Child orders total ${fq(kq)}, more than the parent quantity ${fq(L.qty)} (over-routed)`);
+    if(kc>0&&Math.abs(kc-L.cum)<1e-9&&L.avg!=null){const w=L.kids.reduce((a,k)=>a+k.cum*(k.avg||0),0)/kc;if(Math.abs(w-L.avg)>0.00005)add('info',`Average price ${L.avg} differs from the children's weighted average ${+w.toFixed(6)}`)}
+  }
+}
+
+/* ---------- describing messages ---------- */
+function desc(m,short){
+  const g=t=>m.map[t];
+  switch(m.type){
+    case 'D':return `New order ${lbl(54,g(54))} ${fq(g(38)||g(152))} ${esc(g(55)||'')} ${lbl(40,g(40))}${g(44)?' @ '+esc(g(44)):''}${short?'':' · '+esc(g(11))}`;
+    case 'G':return `Replace → ${fq(g(38))}${g(44)?' @ '+esc(g(44)):''}${short?'':` · ${esc(g(41))} → ${esc(g(11))}`}`;
+    case 'F':return `Cancel request${short?'':` · ${esc(g(41))} → ${esc(g(11))}`}`;
+    case 'H':return 'Order status request';
+    case '8':{const lq=+g(32);return `${esc(lbl(150,g(150)))}${lq?` ${fq(lq)} @ ${esc(g(31))}`:''} · ${esc(lbl(39,g(39)))}${short?'':` · cum ${fq(g(14))}, leaves ${fq(g(151))}`}${!short&&g(58)?' · '+esc(g(58)):''}`}
+    case '9':return `Cancel reject${g(102)?': '+esc(lbl(102,g(102))):''}${!short&&g(58)?' · '+esc(g(58)):''}`;
+    case '3':return `Session reject of seq ${esc(g(45))}${g(371)?', tag '+esc(g(371)):''}${g(373)?': '+esc(lbl(373,g(373))):''}`;
+    case 'j':return `Business reject: ${esc(lbl(380,g(380)))}${!short&&g(58)?' · '+esc(g(58)):''}`;
+    case 'Q':return `Don't know trade: ${esc(lbl(127,g(127)))}`;
+    case 'A':return `Logon, heartbeat ${esc(g(108))}s${g(141)==='Y'?', sequence reset':''}`;
+    case '5':return 'Logout'+(g(58)?': '+esc(g(58)):'');
+    case '2':return `Resend request ${esc(g(7))} to ${esc(g(16))}`;
+    case '4':return `Sequence reset to ${esc(g(36))}${g(123)==='Y'?' (gap fill)':''}`;
+  }
+  return esc(lbl(35,m.type)||'MsgType '+m.type);
+}
+function stBadge(s){if(!s)return '<span class="b info">No report yet</span>';const c={'2':'ok','1':'rose','0':'info','A':'info','4':'info','8':'err','C':'info','6':'warn','E':'warn'}[s]||'info';return `<span class="b ${c}">${esc(lbl(39,s))}</span>`}
+function arrowCls(m){if(['D','G','F','AB','AC'].includes(m.type))return 'c-ord';if(m.type==='8'&&+m.map[32]>0)return 'c-fill';if(['9','3','j','Q'].includes(m.type)||(m.type==='8'&&m.map[150]==='8'))return 'c-rej';return ''}
+const sevCount=a=>{const e=a.filter(x=>x.sev==='err').length,w=a.filter(x=>x.sev==='warn').length;return (e?`<span class="b err">${e} error${e>1?'s':''}</span> `:'')+(w?`<span class="b warn">${w} warning${w>1?'s':''}</span>`:'')};
+const issList=a=>a.length?`<ul class="iss">${a.map(x=>`<li class="${x.sev}">${esc(x.msg)}</li>`).join('')}</ul>`:'';
+
+/* ---------- rendering ---------- */
+function renderStats(){
+  const all=msgs.flatMap(m=>m.issues).concat(fams.flatMap(f=>f.issues));
+  const sys=new Set(msgs.flatMap(m=>[m.from,m.to]));
+  const it=[[msgs.length,'Messages'],[legs.length,'Orders (per hop)'],[fams.length,'Order flows'],[sys.size,'Systems'],[all.filter(x=>x.sev==='err').length,'Errors','e'],[all.filter(x=>x.sev==='warn').length,'Warnings','w']];
+  $('#stats').innerHTML=it.map(([n,l,c])=>`<div class="${c||''}"><b>${n}</b><span>${l}</span></div>`).join('');
+}
+function legHTML(L){
+  const pct=L.qty?Math.min(100,L.cum/L.qty*100):0;
+  const chip=!L.parent?'<span class="b info">Origin</span>':L.link.inf?'<span class="b warn">Inferred link</span>':'<span class="b ok">ID link</span>';
+  return `<div class="leg" id="leg-${L.id}">
+  <div class="lh"><span class="hop">${esc(L.client)}<i>→</i>${esc(L.exec)}</span>${stBadge(L.status)}${chip}</div>
+  ${L.link?`<div class="why">${esc(L.link.why)}</div>`:''}
+  <div class="ids">ClOrdID ${L.cl.map(c=>`<code>${esc(c)}</code>`).join(' → ')||'—'} · OrderID ${L.oid.map(c=>`<code>${esc(c)}</code>`).join(', ')||'—'}${L.acct?` · Account <code>${esc(L.acct)}</code>`:''}</div>
+  <div class="kv"><div>Quantity<b>${fq(L.qty)}</b></div><div>Limit<b>${L.px?esc(L.px):esc(lbl(40,L.ordType))||'—'}</b></div><div>Filled<b>${fq(L.cum)}</b></div><div>Leaves<b>${fq(L.leaves)}</b></div><div>Avg price<b>${L.avg!=null?fq(L.avg):'—'}</b></div><div>Fills<b>${L.nFills}</b></div></div>
+  <div class="bar"><i style="width:${pct}%"></i></div>
+  ${issList(L.issues)}
+  <details class="lm"><summary>${L.msgs.length} message${L.msgs.length>1?'s':''} on this hop</summary><ul class="ml">${L.msgs.map(m=>`<li data-m="${m.i}"><span class="mono">${fmtT(m.t)}</span><span>${esc(m.from)} → ${esc(m.to)}: ${desc(m)}</span></li>`).join('')}</ul></details>
+  ${L.kids.length?`<div class="kids">${L.kids.map(legHTML).join('')}</div>`:''}
+  </div>`;
+}
+function laneHTML(f){
+  const N=f.cols.length,ci=Object.fromEntries(f.cols.map((c,i)=>[c,i]));
+  const vl=f.cols.map((_,k)=>`<div class="vl" style="left:${(k+.5)/N*100}%"></div>`).join('');
+  const rows=f.msgs.map(m=>{const a=ci[m.from],b=ci[m.to];if(a==null||b==null||a===b)return '';const lo=Math.min(a,b);
+    return `<div class="lr" data-m="${m.i}" title="${esc(m.from+' → '+m.to)}"><div class="lt">${fmtT(m.t).slice(0,12)}</div><div class="la">${vl}<div class="ar ${b>a?'r':'l'} ${arrowCls(m)}" style="left:${(lo+.5)/N*100}%;width:${Math.abs(b-a)/N*100}%"><span>${desc(m,1)}</span></div></div></div>`}).join('');
+  return `<div class="lane" style="--n:${N}"><div class="lr hd"><div class="lt">UTC</div><div class="la">${f.cols.map(c=>`<div>${esc(c)}</div>`).join('')}</div></div>${rows}</div>`;
+}
+function renderFlows(){
+  const el=$('#p-flows');
+  if(!fams.length){el.innerHTML=`<p class="empty">${msgs.length?'No order messages found (35=D, G, F, 8, 9). Check the Messages tab.':'Paste FIX messages above and press Analyze, or load a sample.'}</p>`;return}
+  el.innerHTML=fams.map(f=>{const R=f.root;
+    const route=f.levels.map(l=>l.map(esc).join(' / ')).join('<i>→</i>');
+    return `<article class="fam" id="fam-${f.id}">
+    <div class="fh"><h3>${esc(lbl(54,R.side)||'Order')} ${fq(R.qty)} ${esc(R.sym||'')}${R.px?` @ ${esc(R.px)}`:''}</h3><div>${stBadge(R.status)} ${sevCount(f.issues)}</div></div>
+    <div class="route">${route}</div>
+    <div class="small muted" style="margin-top:4px">${f.legs.length} order${f.legs.length>1?'s':''} across ${f.cols.length} systems · ${f.msgs.length} messages · ${esc(lbl(40,R.ordType))} ${esc(lbl(59,R.tif))}</div>
+    <div class="tree">${legHTML(R)}</div>
+    <details open><summary>Sequence diagram, ${f.msgs.length} messages</summary><div class="scroll">${laneHTML(f)}</div></details>
+    </article>`}).join('');
+}
+function renderMsgs(){
+  const hide=$('#hadm').checked,q=dq.toLowerCase();
+  const list=msgs.filter(m=>(!hide||!ADMIN.has(m.type))&&(!q||m.pipe.toLowerCase().includes(q)||m.from.toLowerCase().includes(q)||m.to.toLowerCase().includes(q)));
+  $('#p-msgs').innerHTML=`<div class="flt"><input id="mq" type="search" placeholder="Filter by any text, ID or tag=value" value="${esc(dq)}" aria-label="Filter messages"></div>
+  ${list.length?`<table class="stack"><thead><tr><th>#</th><th>Time (UTC)</th><th>From → To</th><th>Type</th><th>Summary</th><th>IDs</th><th>Checks</th></tr></thead><tbody>${list.map(m=>`<tr class="click" data-m="${m.i}"><td>${m.i+1}</td><td class="mono">${fmtT(m.t)}</td><td>${esc(m.from)} → ${esc(m.to)}</td><td>${esc(lbl(35,m.type))}</td><td>${desc(m,1)}</td><td class="mono">${m.map[11]?'11='+esc(m.map[11]):''}${m.map[37]?' 37='+esc(m.map[37]):''}</td><td>${sevCount(m.issues)||'<span class="b ok">OK</span>'}</td></tr>`).join('')}</tbody></table>`:'<p class="empty">No messages match.</p>'}`;
+  const qi=$('#mq');qi.oninput=()=>{dq=qi.value;renderMsgs();const n=$('#mq');n.focus();n.setSelectionRange(n.value.length,n.value.length)};
+}
+function renderIss(){
+  const rows=[];for(const f of fams)for(const x of f.issues)rows.push({...x,where:'Order flow',fam:f.id});
+  for(const m of msgs)for(const x of m.issues)rows.push({...x,where:`#${m.i+1} ${lbl(35,m.type)}`,m:m.i});
+  const o={err:0,warn:1,info:2};rows.sort((a,b)=>o[a.sev]-o[b.sev]);
+  $('#p-iss').innerHTML=rows.length?`<table class="stack"><thead><tr><th>Severity</th><th>Where</th><th>Issue</th></tr></thead><tbody>${rows.map(r=>`<tr class="click" ${r.m!=null?`data-m="${r.m}"`:`data-fam="${r.fam}"`}><td><span class="b ${r.sev}">${{err:'Error',warn:'Warning',info:'Info'}[r.sev]}</span></td><td>${esc(r.where)}</td><td>${esc(r.msg)}</td></tr>`).join('')}</tbody></table>`:`<p class="empty">${msgs.length?'No issues found.':'Nothing analyzed yet.'}</p>`;
+}
+function renderSys(){
+  const S={};const g=c=>S[c]=S[c]||{sent:0,recv:0,peers:new Set(),nosOut:0,nosIn:0};
+  for(const m of msgs){g(m.sender).sent++;g(m.target).recv++;g(m.sender).peers.add(m.target);g(m.target).peers.add(m.sender);if(m.type==='D'){g(m.sender).nosOut++;g(m.target).nosIn++}}
+  const role=s=>s.nosOut&&s.nosIn?'Intermediary (OMS/EMS)':s.nosOut?'Order originator':s.nosIn?'Executing broker or venue':'Session only';
+  const ks=Object.keys(S).sort();
+  $('#p-sys').innerHTML=ks.length?`<p class="small muted" style="margin:0 0 12px">Give CompIDs a label. CompIDs that share a label are treated as one system, which helps when an EMS uses a different CompID on each side.</p><table class="stack"><thead><tr><th>CompID</th><th>Label</th><th>Role</th><th>Sent</th><th>Received</th><th>Talks to</th></tr></thead><tbody>${ks.map(c=>`<tr><td class="mono">${esc(c)}</td><td><input class="sysin" data-cid="${esc(c)}" value="${esc(aliases[c]||'')}" placeholder="e.g. Charles River" aria-label="Label for ${esc(c)}"></td><td>${role(S[c])}</td><td>${S[c].sent}</td><td>${S[c].recv}</td><td class="mono">${[...S[c].peers].map(esc).join(', ')}</td></tr>`).join('')}</tbody></table>`:'<p class="empty">No systems yet.</p>';
+}
+function renderDict(){
+  const q=($('#dq')?.value||'').trim().toLowerCase();
+  const rows=Object.keys(DICT).filter(t=>!q||t===q||DICT[t].n.toLowerCase().includes(q)||DICT[t].n42.toLowerCase().includes(q)).slice(0,80);
+  const p=$('#p-dict');
+  if(!p.dataset.ready){p.innerHTML=`<div class="flt"><input id="dq" type="search" placeholder="Search by tag number or name, e.g. 150 or ClOrdID" aria-label="Search tags"></div><div id="dres"></div>`;p.dataset.ready=1;$('#dq').oninput=renderDict}
+  const av=a=>a==='b'?'<span class="b ok">4.2</span> <span class="b ok">4.4</span>':a==='2'?'<span class="b ok">4.2</span> <span class="b err">not 4.4</span>':'<span class="b err">not 4.2</span> <span class="b ok">4.4</span>';
+  $('#dres').innerHTML=`<table class="stack"><thead><tr><th>Tag</th><th>Name</th><th>Type</th><th>Versions</th><th>Values</th></tr></thead><tbody>${rows.map(t=>{const d=DICT[t];const e=ENUM[t];return `<tr><td class="mono">${t}</td><td>${esc(d.n)}${d.n42!==d.n?`<div class="small muted">4.2 name: ${esc(d.n42)}</div>`:''}${NOTES[t]?`<div class="small muted">${esc(NOTES[t])}</div>`:''}</td><td>${d.ty}</td><td>${av(d.av)}</td><td>${e?`<details><summary class="small">${e.length} values</summary><div class="small">${e.map(x=>`<div><code>${esc(x.c)}</code> ${esc(x.l)}${x.av!=='b'?` <span class="muted">(${x.av==='2'?'4.2':'4.4'} only)</span>`:''}</div>`).join('')}</div></details>`:''}</td></tr>`}).join('')}</tbody></table>${rows.length===80?'<p class="small muted">Showing the first 80 matches.</p>':''}`;
+}
+function render(){renderStats();renderFlows();renderMsgs();renderIss();renderSys();renderDict()}
+
+function openMsg(i){
+  const m=msgs[i];if(!m)return;
+  const fam=m.leg?m.leg.fam:null;
+  $('#dr').innerHTML=`<div class="dh"><div><div class="small muted">Message #${m.i+1} · ${esc(m.map[8]||'')}</div><h2>${esc(lbl(35,m.type))}</h2></div><button class="btn" id="dx" aria-label="Close">Close</button></div>
+  <p style="margin:10px 0 0">${desc(m)}</p>
+  <div class="meta"><span>From <b>${esc(m.from)}</b></span><span>To <b>${esc(m.to)}</b></span><span>Seq <b>${esc(m.seq??'—')}</b></span><span>Sent <b>${fmtT(m.t)}</b></span>${m.sender!==m.psender||m.target!==m.ptarget?`<span>Via <b>${esc(m.psender)} → ${esc(m.ptarget)}</b></span>`:''}${m.prefix?`<span>Log <b>${esc(m.prefix)}</b></span>`:''}</div>
+  ${issList(m.issues)}
+  <div class="row">${fam!=null?`<button class="btn" data-fam="${fam}">Show order flow</button>`:''}<button class="btn" id="cp">Copy with | delimiter</button><span class="small muted" id="cpm"></span></div>
+  <table class="ft stack" style="margin-top:14px"><thead><tr><th>Tag</th><th>Field</th><th>Value</th><th>Meaning</th></tr></thead><tbody>${m.fields.map(f=>{
+    if(f.bad)return `<tr class="vbad"><td>?</td><td>Malformed</td><td class="val">${esc(f.raw)}</td><td></td></tr>`;
+    const n=nameOf(f.t);const pad=f.d?`style="padding-left:${10+f.d*16}px"`:'';
+    return `<tr class="${f.verBad||f.dec?.unk||f.dec?.bad?'vbad':''} ${n?'':'cust'}"><td ${pad}>${f.t}</td><td><div class="fn">${esc(n||'Custom')}${f.ni?` <span class="b info">#${f.inst}</span>`:''}</div>${f.note?`<div class="nt">${f.note}</div>`:''}${f.verBad?`<div class="nt" style="color:var(--warn)">Not defined in FIX ${ver}</div>`:''}${NOTES[f.t]?`<div class="nt">${esc(NOTES[f.t])}</div>`:''}</td><td class="val">${esc(f.v)}</td><td>${f.dec?esc(f.dec.text):''}${f.t==='9'&&m.calcLen!=null?` ${+f.v===m.calcLen?'<span class="b ok">correct</span>':`<span class="b err">actual ${m.calcLen}</span>`}`:''}${f.t==='10'&&m.calcCs?` ${f.v===m.calcCs?'<span class="b ok">valid</span>':`<span class="b err">expected ${m.calcCs}</span>`}`:''}</td></tr>`}).join('')}</tbody></table>
+  <div class="raw">${esc(m.pipe)}</div>`;
+  $('#dr').hidden=false;$('#ov').hidden=false;$('#dr').scrollTop=0;$('#dx').focus();
+  $('#cp').onclick=async()=>{try{await navigator.clipboard.writeText(m.pipe);$('#cpm').textContent='Copied'}catch(e){$('#cpm').textContent='Copy blocked, select the text below instead'}};
+}
+const closeDr=()=>{$('#dr').hidden=true;$('#ov').hidden=true};
+function setTab(t){tab=t;document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===t));for(const p of ['flows','msgs','iss','sys','dict'])$('#p-'+p).hidden=p!==t}
+function setVer(v){ver=v;$('#v42').setAttribute('aria-pressed',v==='4.2');$('#v44').setAttribute('aria-pressed',v==='4.4');$('#p-dict').dataset.ready='';analyze()}
+
+function analyze(){
+  msgs=extract($('#in').value).map(build);
+  msgs.forEach(validate);seqCheck();linkOrders();render();save();
+}
+function load(){try{return JSON.parse(localStorage.getItem('fixan1')||'null')}catch(e){return null}}
+function save(){try{localStorage.setItem('fixan1',JSON.stringify({ver,text:$('#in').value.slice(0,500000),aliases,xt:$('#xt').value}))}catch(e){}}
+
+/* ---------- samples (fictional) ---------- */
+const ts=s=>new Date(Date.UTC(2026,11,11,14,30,0)+Math.round(s*1000)).toISOString().replace(/-/g,'').replace('T','-').slice(0,21);
+function sampler(bs){const seq={};return (type,from,to,sec,body)=>{const k=from+'>'+to;seq[k]=(seq[k]||0)+1;
+  const b=[['35',type],['49',from],['56',to],['34',seq[k]],['52',ts(sec)],...body].map(([t,v])=>t+'='+v+SOH).join('');
+  const h='8='+bs+SOH+'9='+enc.encode(b).length+SOH;let s=0;for(const x of enc.encode(h+b))s+=x;return h+b+'10='+String(s%256).padStart(3,'0')+SOH}}
+function sample44(){
+  const s=sampler('FIX.4.4'),A=['55','AAPL'],B=['54','1'];
+  const er=(from,to,sec,f)=>s('8',from,to,sec,[...f,A,B,['60',ts(sec)]]);
+  const L=[
+  s('A','OMS_PM','EMS_TRD',-30,[['98','0'],['108','30']]),
+  s('A','EMS_TRD','OMS_PM',-29.9,[['98','0'],['108','30']]),
+  s('D','OMS_PM','EMS_TRD',0,[['11','PM-1001'],['453','1'],['448','PMDESK7'],['447','D'],['452','11'],['1','FUND01'],A,B,['60',ts(0)],['38','10000'],['40','2'],['44','190.00'],['59','0'],['528','A']]),
+  er('EMS_TRD','OMS_PM',0.2,[['37','EMS-77001'],['11','PM-1001'],['17','E1'],['150','0'],['39','0'],['38','10000'],['40','2'],['44','190.00'],['151','10000'],['14','0'],['6','0']]),
+  s('D','EMS_TRD','BRKA',5,[['11','EMS-77001-1'],['526','PM-1001'],['1','FUND01'],A,B,['60',ts(5)],['38','6000'],['40','2'],['44','190.00'],['59','0'],['100','XNAS']]),
+  er('BRKA','EMS_TRD',5.1,[['37','BA-55501'],['11','EMS-77001-1'],['17','BA-E1'],['150','0'],['39','0'],['38','6000'],['40','2'],['44','190.00'],['151','6000'],['14','0'],['6','0']]),
+  s('D','EMS_TRD','BRKB',6,[['11','EMSX88231'],['1','FUND01'],A,B,['60',ts(6)],['38','4000'],['40','2'],['44','190.00'],['59','0']]),
+  er('BRKB','EMS_TRD',6.2,[['37','BB-900'],['11','EMSX88231'],['17','BB-E1'],['150','0'],['39','0'],['38','4000'],['40','2'],['44','190.00'],['151','4000'],['14','0'],['6','0']]),
+  er('BRKA','EMS_TRD',12,[['37','BA-55501'],['11','EMS-77001-1'],['17','BA-E2'],['150','F'],['39','1'],['38','6000'],['32','2000'],['31','189.98'],['30','XNAS'],['851','2'],['151','4000'],['14','2000'],['6','189.98']]),
+  er('EMS_TRD','OMS_PM',12.1,[['37','EMS-77001'],['11','PM-1001'],['17','E2'],['150','F'],['39','1'],['38','10000'],['32','2000'],['31','189.98'],['151','8000'],['14','2000'],['6','189.98']]),
+  er('BRKB','EMS_TRD',20,[['37','BB-900'],['11','EMSX88231'],['17','BB-E2'],['150','F'],['39','2'],['38','4000'],['32','4000'],['31','189.95'],['30','ARCX'],['851','1'],['151','0'],['14','4000'],['6','189.95']]),
+  er('EMS_TRD','OMS_PM',20.1,[['37','EMS-77001'],['11','PM-1001'],['17','E3'],['150','F'],['39','1'],['38','10000'],['32','4000'],['31','189.95'],['151','4000'],['14','6000'],['6','189.96']]),
+  s('0','OMS_PM','EMS_TRD',30,[]),s('0','EMS_TRD','OMS_PM',30,[]),
+  s('G','OMS_PM','EMS_TRD',40,[['37','EMS-77001'],['41','PM-1001'],['11','PM-1001-R1'],['1','FUND01'],A,B,['60',ts(40)],['38','12000'],['40','2'],['44','190.10'],['59','0']]),
+  er('EMS_TRD','OMS_PM',40.1,[['37','EMS-77001'],['11','PM-1001-R1'],['41','PM-1001'],['17','E4'],['150','E'],['39','E'],['38','10000'],['151','4000'],['14','6000'],['6','189.96']]),
+  s('G','EMS_TRD','BRKA',40.5,[['37','BA-55501'],['41','EMS-77001-1'],['11','EMS-77001-1-R1'],['526','PM-1001-R1'],['1','FUND01'],A,B,['60',ts(40.5)],['38','8000'],['40','2'],['44','190.10'],['59','0']]),
+  er('BRKA','EMS_TRD',40.7,[['37','BA-55501'],['11','EMS-77001-1-R1'],['41','EMS-77001-1'],['17','BA-E3'],['150','5'],['39','1'],['38','8000'],['40','2'],['44','190.10'],['151','6000'],['14','2000'],['6','189.98']]),
+  er('EMS_TRD','OMS_PM',40.8,[['37','EMS-77001'],['11','PM-1001-R1'],['41','PM-1001'],['17','E5'],['150','5'],['39','1'],['38','12000'],['40','2'],['44','190.10'],['151','6000'],['14','6000'],['6','189.96']]),
+  er('BRKA','EMS_TRD',55,[['37','BA-55501'],['11','EMS-77001-1-R1'],['17','BA-E4'],['150','F'],['39','2'],['38','8000'],['32','6000'],['31','190.05'],['30','XNAS'],['851','2'],['151','0'],['14','8000'],['6','190.0325']]),
+  er('EMS_TRD','OMS_PM',55.2,[['37','EMS-77001'],['11','PM-1001-R1'],['17','E6'],['150','F'],['39','1'],['38','12000'],['32','5000'],['31','190.05'],['151','1000'],['14','11000'],['6','190.0009']]),
+  s('F','OMS_PM','EMS_TRD',70,[['37','EMS-77001'],['41','PM-1001-R1'],['11','PM-1001-C1'],A,B,['60',ts(70)],['38','12000']]),
+  s('9','EMS_TRD','OMS_PM',70.1,[['37','EMS-77001'],['11','PM-1001-C1'],['41','PM-1001-R1'],['39','1'],['434','1'],['102','0'],['58','All child orders complete']])];
+  return L.map(x=>x.split(SOH).join('|').replace(/\|$/,'')).join('\n');
+}
+function sample42(){
+  const s=sampler('FIX.4.2'),A=['55','MSFT'],B=['54','2'],C='BUYSIDE1',K='BRKR42';
+  const base=[['37','8812'],A,B,['38','5000'],['40','2'],['44','425.50']];
+  const L=[['OUT',0,s('A',C,K,3600,[['98','0'],['108','30']])],['IN ',0.1,s('A',K,C,3600.1,[['98','0'],['108','30']])],
+  ['OUT',2,s('D',C,K,3602,[['11','ORD-5001'],['1','ACCT9'],['21','1'],A,B,['60',ts(3602)],['38','5000'],['40','2'],['44','425.50'],['59','0'],['47','A']])],
+  ['IN ',2.2,s('8',K,C,3602.2,[...base,['11','ORD-5001'],['17','X1'],['20','0'],['150','0'],['39','0'],['32','0'],['31','0'],['151','5000'],['14','0'],['6','0']])],
+  ['IN ',9,s('8',K,C,3609,[...base,['11','ORD-5001'],['17','X2'],['20','0'],['150','1'],['39','1'],['32','1500'],['31','425.55'],['30','XNAS'],['29','1'],['151','3500'],['14','1500'],['6','425.55']])],
+  ['OUT',15,s('F',C,K,3615,[['41','ORD-5001'],['11','ORD-5002'],A,B,['38','5000'],['60',ts(3615)]])],
+  ['IN ',15.2,s('8',K,C,3615.2,[...base,['11','ORD-5002'],['41','ORD-5001'],['17','X3'],['20','0'],['150','6'],['39','6'],['151','3500'],['14','1500'],['6','425.55']]).replace(/10=\d{3}/,'10=000')],
+  ['IN ',15.5,s('8',K,C,3615.5,[...base,['11','ORD-5002'],['41','ORD-5001'],['17','X4'],['20','0'],['150','4'],['39','4'],['32','0'],['31','0'],['151','0'],['14','1500'],['6','425.55']])]];
+  return L.map(([d,o,x])=>`${new Date(Date.UTC(2026,11,11,15,30,0)+o*1000).toISOString().replace('T',' ').slice(0,23)} ${d} ${x.split(SOH).join('^A')}`).join('\n');
+}
+function loadSample(v){$('#in').value=v==='4.4'?sample44():sample42();$('#sampnote').textContent='Sample data: fictional systems and orders';aliases={};setVer(v)}
+
+/* ---------- events ---------- */
+$('#v42').onclick=()=>setVer('4.2');$('#v44').onclick=()=>setVer('4.4');
+$('#go').onclick=()=>{$('#sampnote').textContent='';analyze()};
+$('#s44').onclick=()=>loadSample('4.4');$('#s42').onclick=()=>loadSample('4.2');
+$('#clr').onclick=()=>{$('#in').value='';$('#sampnote').textContent='';analyze();$('#in').focus()};
+for(const id of ['#heu','#win','#xt'])$(id).onchange=analyze;
+$('#hadm').onchange=renderMsgs;
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>setTab(b.dataset.tab));
+$('#ov').onclick=closeDr;
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeDr()});
+document.addEventListener('change',e=>{const c=e.target.dataset&&e.target.dataset.cid;if(c!=null){aliases[c]=e.target.value;linkOrders();render();setTab('sys');save()}});
+document.addEventListener('click',e=>{
+  if(e.target.closest('#dx')){closeDr();return}
+  const fb=e.target.closest('[data-fam]');if(fb){closeDr();setTab('flows');const el=document.getElementById('fam-'+fb.dataset.fam);if(el)el.scrollIntoView({block:'start'});return}
+  const r=e.target.closest('[data-m]');if(r&&!e.target.closest('summary'))openMsg(+r.dataset.m);
+});
+
+const st=load();
+if(st&&st.text){ver=st.ver||'4.4';aliases=st.aliases||{};$('#xt').value=st.xt||'';$('#in').value=st.text;setVer(ver)}else loadSample('4.4');
+}
+</script>
+</body></html>
